@@ -1,0 +1,5 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 480px; margin: auto; padding: 16px; }
+h1, h2 { font-family: Georgia, serif; }
+input, select, button { font: inherit; padding: 8px; margin: 4px 0; }
+input { display: block; width: 100%; box-sizing: border-box; }

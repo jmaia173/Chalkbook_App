@@ -20,6 +20,10 @@ async function setPassword(u, pw, temp = false) {
 }
 function strong(pw) { if (pw.length < 10) fail('Use at least 10 characters.') }
 
+// Parents log in with their personal email, everyone else with a username
+const find = name => { const n = name.trim().toLowerCase(); return db.users.find(x => x.role === 'parent' ? x.email.toLowerCase() === n : x.user === n) }
+export function keepPassword() { need('parent').temp = false; save() }
+
 export async function init() {
     if (db.users.length) return
     const u = { id: uid(), name: 'School Admin', user: 'admin', email: 'admin@demo.school', role: 'admin', active: true }
@@ -27,7 +31,7 @@ export async function init() {
     await setPassword(u, 'ChangeMe-2026', true)
 }
 export async function login(user, pw) {
-    const u = db.users.find(x => x.user === user.trim().toLowerCase())
+    const u = find(user)
     if (u?.lock > Date.now()) fail('Too many tries. Wait 15 minutes.')
     if (!u || !u.active || u.hash !== await hash(pw, u.salt)) {
         if (u) { u.fails = (u.fails || 0) + 1; if (u.fails >= 5) { u.lock = Date.now() + 9e5; u.fails = 0 } save() }
@@ -38,19 +42,19 @@ export async function login(user, pw) {
 export const logout = () => { db.session = null; save() }
 export async function changePassword(pw) { strong(pw); await setPassword(current(), pw) }
 export function requestCode(user) {
-    const u = db.users.find(x => x.user === user.trim().toLowerCase() && x.active)
-    if (!u) return null
+    const u = find(user)
+    if (!u?.active) return null
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0')
-    db.codes[u.user] = { code, until: Date.now() + 6e5, tries: 0 }; save()
+    db.codes[u.id] = { code, until: Date.now() + 6e5, tries: 0 }; save()
     return code // real app: email it, never return it
 }
 export async function resetWithCode(user, code, pw) {
     strong(pw)
-    const name = user.trim().toLowerCase(), c = db.codes[name]
+    const u = find(user), c = u && db.codes[u.id]
     if (!c || c.until < Date.now() || c.tries >= 5) fail('Code expired. Request a new one.')
     if (c.code !== code.trim()) { c.tries++; save(); fail('Wrong code.') }
-    delete db.codes[name]
-    await setPassword(db.users.find(u => u.user === name), pw)
+    delete db.codes[u.id]
+    await setPassword(u, pw)
 }
 
 // Administration
@@ -65,7 +69,11 @@ export async function createUser(name, email, role, childUser = '') {
     const base = parts[0][0] + parts.at(-1)
     let user = base, n = 1
     while (db.users.some(u => u.user === user)) user = base + ++n
-    const u = { id: uid(), name: name.trim(), email, role, user, child: child?.id, active: true }, pw = random() + '-' + random()
+    if (role === 'parent') {
+        user = email.trim().toLowerCase()
+        if (find(user)) fail('That email already has a parent account.')
+    }
+    const u = { id: uid(), name: name.trim(), email: email.trim(), role, user, child: child?.id, active: true }, pw = random() + '-' + random()
     db.users.push(u)
     log('created ' + user)
     await setPassword(u, pw, true)
@@ -76,7 +84,7 @@ export async function resetUser(id) {
     const u = db.users.find(x => x.id === id), pw = random() + '-' + random()
     log('reset password of ' + u.user)
     await setPassword(u, pw, true)
-    return { user: u.user, pw }
+    return { user: u.role === 'parent' ? u.email : u.user, pw }
 }
 export function toggleUser(id) { need('admin'); const u = db.users.find(x => x.id === id); u.active = !u.active; log((u.active ? 'enabled ' : 'disabled ') + u.user); save() }
 export function deleteUser(id) {

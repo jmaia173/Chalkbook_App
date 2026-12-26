@@ -1,101 +1,124 @@
 import { useEffect, useState } from 'react'
-import { supabase } from './supabase.js'
-import { text } from './text.js'
+import * as api from './api.js'
 
 export default function App() {
+  const [ready, setReady] = useState(false)
   const [lang, setLang] = useState(localStorage.getItem('lang') || 'en')
-  const [user, setUser] = useState(null)
-  const [profile, setProfile] = useState(null)
-  const [classes, setClasses] = useState([])
-  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'teacher', entry: '' })
+  const [f, setF] = useState({ role: 'student' })
   const [msg, setMsg] = useState('')
-  const t = text[lang]
-  const field = (key, label, type = 'text') => (
-    <input type={type} placeholder={label} aria-label={label} value={form[key]}
-      onChange={e => setForm({ ...form, [key]: e.target.value })} />
+  const [tab, setTab] = useState('home')
+  const [cid, setCid] = useState('')
+  const [forgot, setForgot] = useState(false)
+  const [, redraw] = useState(0)
+  useEffect(() => { api.init().then(() => setReady(true)) }, [])
+  if (!ready) return null
+
+  const t = (en, pt) => lang === 'pt' ? pt : en
+  const run = async (fn, ok = '') => {
+    try { const r = await fn(); setMsg(typeof ok === 'function' ? ok(r) : ok) }
+    catch (e) { setMsg(e.message) }
+    redraw(n => n + 1)
+  }
+  const input = (key, label, type = 'text') => (
+    <label>{label}<input type={type} value={f[key] || ''} onChange={e => setF({ ...f, [key]: e.target.value })} /></label>
+  )
+  const language = (
+    <select aria-label={t('Language', 'Idioma')} value={lang} onChange={e => { setLang(e.target.value); localStorage.setItem('lang', e.target.value) }}>
+      <option value="en">English</option><option value="pt">Português</option>
+    </select>
+  )
+  const status = msg && <p className="msg" role="status">{msg}</p>
+  const out = () => { api.logout(); setF({ role: 'student' }); setTab('home'); setMsg(''); redraw(n => n + 1) }
+  const u = api.current()
+
+  if (!u || u.temp) return (
+    <div className="gate">
+      <section className="board"><h1>Chalkbook</h1><p>{t('Your school day, in one place.', 'O seu dia na escola, num só lugar.')}</p></section>
+      <form onSubmit={e => e.preventDefault()}>
+        {u?.temp ? <>
+          <h2>{t('Choose your own password', 'Escolha a sua senha')}</h2>
+          {input('next', t('New password (10+ characters)', 'Nova senha (10+ caracteres)'), 'password')}
+          <button onClick={() => run(async () => { await api.changePassword(f.next || ''); setF({ role: 'student' }) })}>{t('Save password', 'Guardar senha')}</button>
+        </> : forgot ? <>
+          <h2>{t('Reset password', 'Redefinir senha')}</h2>
+          {input('user', t('Username', 'Utilizador'))}
+          <button className="quiet" onClick={() => run(() => api.requestCode(f.user || ''), c => c ? `Demo email: ${c}` : t('If the account exists, a code was sent.', 'Se a conta existir, enviámos um código.'))}>{t('Send code', 'Enviar código')}</button>
+          {input('code', t('Code', 'Código'))}
+          {input('next', t('New password (10+ characters)', 'Nova senha (10+ caracteres)'), 'password')}
+          <button onClick={() => run(async () => { await api.resetWithCode(f.user || '', f.code || '', f.next || ''); setForgot(false) }, t('Password changed. Log in.', 'Senha alterada. Entre.'))}>{t('Change password', 'Alterar senha')}</button>
+          <button className="link" onClick={() => setForgot(false)}>{t('Back', 'Voltar')}</button>
+        </> : <>
+          <h2>{t('Log in', 'Entrar')}</h2>
+          {input('user', t('Username', 'Utilizador'))}
+          {input('pw', t('Password', 'Senha'), 'password')}
+          <button onClick={() => run(() => api.login(f.user || '', f.pw || ''))}>{t('Log in', 'Entrar')}</button>
+          <button className="link" onClick={() => { setForgot(true); setMsg('') }}>{t('Forgot password?', 'Esqueceu a senha?')}</button>
+          <small>{t('Accounts are created by your school.', 'As contas são criadas pela escola.')}</small>
+        </>}
+        {status}{language}
+      </form>
+    </div>
   )
 
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_, s) => setUser(s?.user ?? null))
-    return () => data.subscription.unsubscribe()
-  }, [])
+  const list = u.role === 'admin' ? [] : api.classes()
+  const c = list.find(x => x.id === cid) || list[0]
+  const absences = (k, s) => Object.values(k.att).filter(a => a.includes(s.id)).length
+  const rate = (k, s) => { const n = Object.keys(k.att).length; return n ? Math.round(100 * (n - absences(k, s)) / n) : 100 }
+  const marks = (k, s) => k.grades[s.id] || ['', '', '', '']
+  const avg = a => { const n = a.filter(x => x !== ''); return n.length ? (n.reduce((x, y) => x + y, 0) / n.length).toFixed(1) : '–' }
+  const tone = v => v === '–' ? '' : v >= 6 ? 'good' : 'bad'
+  const tabs = u.role === 'teacher' ? [['home', t('Home', 'Início')], ['attendance', t('Attendance', 'Chamada')], ['grades', t('Grades', 'Notas')]] : [['home', t('Home', 'Início')]]
+  const picker = <div className="chips">{list.map(k => <button key={k.id} className={k.id === c?.id ? '' : 'quiet'} onClick={() => setCid(k.id)}>{k.name}</button>)}</div>
+  const temp = r => `${t('Give this to the person now; it is shown once', 'Entregue agora; só aparece uma vez')}: ${r.user} / ${r.pw}`
 
-  async function load() {
-    const p = await supabase.from('profiles').select().eq('id', user.id).single()
-    const c = await supabase.from('classes').select().order('name')
-    setMsg(p.error?.message || c.error?.message || '')
-    setProfile(p.data)
-    setClasses(c.data || [])
-  }
-  useEffect(() => {
-    if (user) load()
-    else { setProfile(null); setClasses([]) }
-  }, [user?.id])
-
-  async function run(request, success = '') {
-    const { error } = await request
-    setMsg(error ? error.message : success)
-    return !error
-  }
-  const login = () => run(supabase.auth.signInWithPassword({ email: form.email, password: form.password }))
-  const signup = () => run(supabase.auth.signUp({
-    email: form.email, password: form.password,
-    options: { data: { name: form.name, role: form.role } }
-  }), t.check)
-
-  async function submitEntry() {
-    if (!form.entry.trim()) return
-    const request = profile.role === 'teacher'
-      ? supabase.from('classes').insert({ name: form.entry.trim() })
-      : supabase.rpc('join_class', { code: form.entry.trim() })
-    if (await run(request)) { setForm({ ...form, entry: '' }); load() }
-  }
-
-  const settings = (
-    <details>
-      <summary>{t.settings}</summary>
-      <label>{t.language}{' '}
-        <select value={lang} onChange={e => { setLang(e.target.value); localStorage.setItem('lang', e.target.value) }}>
-          <option value="en">English</option>
-          <option value="pt">Português</option>
-        </select>
-      </label>
-    </details>
-  )
-
-  if (!user) return (
-    <main>
-      <h1>Chalkbook</h1>
-      {field('email', t.email, 'email')}
-      {field('password', t.password, 'password')}
-      <button onClick={login}>{t.login}</button>
-      <hr />
-      {field('name', t.name)}
-      <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
-        <option value="teacher">{t.teacher}</option>
-        <option value="student">{t.student}</option>
-      </select>
-      <button onClick={signup}>{t.signup}</button>
-      <p role="status">{msg}</p>
-      {settings}
-    </main>
-  )
+  let body
+  if (u.role === 'admin') body = <>
+    <h2>{t('New account', 'Nova conta')}</h2>
+    <div className="panel">
+      {input('name', t('Full name', 'Nome completo'))}{input('email', t('School email', 'E-mail escolar'), 'email')}
+      <label>{t('Role', 'Função')}<select value={f.role} onChange={e => setF({ ...f, role: e.target.value })}><option value="student">{t('Student', 'Aluno')}</option><option value="teacher">{t('Teacher', 'Professor')}</option></select></label>
+      <button onClick={() => run(() => api.createUser(f.name || '', f.email || '', f.role), temp)}>{t('Create account', 'Criar conta')}</button>
+    </div>
+    <h2>{t('People', 'Pessoas')}</h2>
+    {api.users().map(p => <div className="row" key={p.id}>
+      <span><b>{p.name}</b><small>{p.user}, {p.role === 'teacher' ? t('teacher', 'professor') : t('student', 'aluno')}{!p.active && `, ${t('disabled', 'desativada')}`}</small></span>
+      <button className="quiet" onClick={() => run(() => api.resetUser(p.id), temp)}>{t('Reset password', 'Nova senha')}</button>
+      <button className="quiet" onClick={() => run(() => api.toggleUser(p.id))}>{p.active ? t('Disable', 'Desativar') : t('Enable', 'Ativar')}</button>
+      <button className="link bad" onClick={() => confirm(t('Delete permanently?', 'Apagar para sempre?')) && run(() => api.deleteUser(p.id))}>{t('Delete', 'Apagar')}</button>
+    </div>)}
+  </>
+  else if (tab === 'home') body = <>
+    <h2>{t('My classes', 'Minhas turmas')} {api.year()}</h2>
+    <div className="cards">{list.map(k => <article key={k.id}><h3>{k.name}</h3>
+      {u.role === 'teacher' ? <p>{t('Code', 'Código')} <b>{k.code}</b><br />{k.roster.length} {t('students', 'alunos')}</p> : <>
+        <p>{t('Attendance', 'Presença')} <b>{rate(k, u)}%</b><br />{t('Average', 'Média')} <b className={tone(avg(marks(k, u)))}>{avg(marks(k, u))}</b></p>
+        <small>{marks(k, u).map((v, i) => `T${i + 1}: ${v === '' ? '–' : v}`).join('   ')}</small></>}
+    </article>)}</div>
+    {!list.length && <p>{u.role === 'teacher' ? t('Create your first class below.', 'Crie a primeira turma abaixo.') : t('Enter the code your teacher gave you.', 'Digite o código do professor.')}</p>}
+    <div className="panel">{input('entry', u.role === 'teacher' ? t('New class name', 'Nome da turma') : t('Class code', 'Código da turma'))}
+      <button onClick={() => run(() => { (u.role === 'teacher' ? api.createClass : api.joinClass)(f.entry || ''); setF({ ...f, entry: '' }) })}>{u.role === 'teacher' ? t('Create class', 'Criar turma') : t('Join class', 'Entrar na turma')}</button></div>
+    {u.role === 'teacher' && <><h2>{t('Attendance below 75%', 'Presença abaixo de 75%')}</h2>
+      {list.flatMap(k => k.roster.filter(s => rate(k, s) < 75).map(s => <div className="row bad" key={k.id + s.id}><span>{s.name} ({k.name})</span><b>{rate(k, s)}%</b></div>))}
+      {list.every(k => k.roster.every(s => rate(k, s) >= 75)) && <p>{t('Nobody right now.', 'Ninguém por agora.')}</p>}</>}
+  </>
+  else body = !c ? <p>{t('Create a class first.', 'Crie uma turma primeiro.')}</p> : <>
+    {picker}
+    {!c.roster.length && <p>{t('No students yet. Share the code', 'Ainda sem alunos. Partilhe o código')} {c.code}.</p>}
+    {c.roster.map(s => <div className="row" key={s.id}><span><b>{s.name}</b></span>
+      {tab === 'attendance'
+        ? <button className={c.att[api.today()]?.includes(s.id) ? 'absent' : ''} onClick={() => run(() => api.toggleAbsent(c.id, s.id))}>{c.att[api.today()]?.includes(s.id) ? t('Absent', 'Faltou') : t('Present', 'Presente')}</button>
+        : <>{marks(c, s).map((v, i) => <input className="mark" key={i} aria-label={`${s.name} T${i + 1}`} type="number" min="0" max="10" step="0.1" value={v} onChange={e => run(() => api.setGrade(c.id, s.id, i, e.target.value))} />)}<b className={tone(avg(marks(c, s)))}>{avg(marks(c, s))}</b></>}
+    </div>)}
+    {tab === 'attendance' && <button onClick={() => run(() => api.saveAttendance(c.id), t('Attendance saved.', 'Chamada guardada.'))}>{t('Save attendance', 'Guardar chamada')}</button>}
+  </>
 
   return (
-    <main>
-      <h1>{profile?.name}</h1>
-      <button onClick={() => supabase.auth.signOut()}>{t.logout}</button>
-      <h2>{t.classes}</h2>
-      {classes.map(c => (
-        <p key={c.id}>{c.name}{profile?.role === 'teacher' && ` (${t.code}: ${c.join_code})`}</p>
-      ))}
-      {!classes.length && <p>{t.empty}</p>}
-      {profile && <>
-        {field('entry', profile.role === 'teacher' ? t.newClass : t.code)}
-        <button onClick={submitEntry}>{profile.role === 'teacher' ? t.add : t.join}</button>
-      </>}
-      <p role="status">{msg}</p>
-      {settings}
-    </main>
+    <div className="shell">
+      <nav className="board"><strong>Chalkbook</strong>
+        {tabs.map(([k, label]) => <button key={k} aria-current={tab === k} onClick={() => { setTab(k); setMsg('') }}>{label}</button>)}
+        {language}<button onClick={out}>{t('Log out', 'Sair')}</button>
+      </nav>
+      <main><h1>{t('Hello', 'Olá')}, {u.name}</h1>{status}{body}</main>
+    </div>
   )
 }

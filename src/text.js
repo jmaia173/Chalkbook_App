@@ -1,4 +1,0 @@
-export const text = {
-  en: { login: 'Log in', signup: 'Create account', logout: 'Log out', name: 'Name', email: 'Email', password: 'Password (6+ characters)', teacher: 'Teacher', student: 'Student', classes: 'My classes', newClass: 'New class name', add: 'Add class', code: 'Class code', join: 'Join class', settings: 'Settings', language: 'Language', empty: 'No classes yet.', check: 'Account created. If asked, confirm your email, then log in.' },
-  pt: { login: 'Entrar', signup: 'Criar conta', logout: 'Sair', name: 'Nome', email: 'E-mail', password: 'Senha (6+ caracteres)', teacher: 'Professor', student: 'Aluno', classes: 'Minhas turmas', newClass: 'Nome da nova turma', add: 'Adicionar turma', code: 'Código da turma', join: 'Entrar na turma', settings: 'Configurações', language: 'Idioma', empty: 'Nenhuma turma ainda.', check: 'Conta criada. Se pedido, confirme seu e-mail e entre.' }
-}

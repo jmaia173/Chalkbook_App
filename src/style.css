@@ -120,6 +120,29 @@ label {
     font-weight: 700;
 }
 
+fieldset {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin: 12px 0;
+}
+
+.choice {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-weight: 400;
+}
+
+summary {
+    cursor: pointer;
+    font-weight: 700;
+    padding: 8px 0;
+}
+
+article {
+    margin: 12px 0;
+}
+
 textarea {
     font: inherit;
     width: 100%;

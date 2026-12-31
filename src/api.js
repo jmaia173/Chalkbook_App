@@ -100,7 +100,7 @@ export function deleteUser(id) {
 export function classes() {
     const u = current()
     return db.classes.filter(c => c.teacher === u.id || c.students.includes(u.child || u.id)).map(c => ({
-        ...c, roster: db.users.filter(s => c.students.includes(s.id) && (u.role === 'teacher' || s.id === (u.child || u.id)))
+        ...c, tests: undefined, roster: db.users.filter(s => c.students.includes(s.id) && (u.role === 'teacher' || s.id === (u.child || u.id)))
     }))
 }
 export function createClass(name) {
@@ -149,4 +149,56 @@ export function toggleDone(classId, id) {
     const u = need('student'), p = db.classes.find(c => c.id === classId && c.students.includes(u.id))?.posts.find(p => p.id === id)
     if (!p) fail('Not allowed.')
     p.done = p.done.includes(u.id) ? p.done.filter(x => x !== u.id) : [...p.done, u.id]; save()
+}
+
+// Tests
+const mine = classId => { const u = current(), id = u.child || u.id; return db.classes.find(c => c.id === classId && (c.teacher === u.id || c.students.includes(id))) || fail('Not allowed.') }
+export function question(type, text, options) {
+    if (!text.trim()) fail('Write the question.')
+    if (type === 'written') return { type, text: text.trim(), options: [], key: [] }
+    const lines = options.split('\n').map(l => l.trim()).filter(Boolean)
+    const key = lines.flatMap((l, i) => l.startsWith('*') ? [i] : [])
+    if (lines.length < 2 || !key.length || (type === 'one' && key.length > 1)) fail('Add 2+ options and mark the correct one(s) with *.')
+    return { type, text: text.trim(), options: lines.map(l => l.replace(/^\*\s*/, '')), key }
+}
+export function addTest(classId, { title, term, questions }) {
+    const c = own(classId)
+    if (!title.trim() || !questions.length) fail('Add a title and at least one question.')
+    c.tests ||= []
+    c.tests.unshift({ id: uid(), title: title.trim(), term, questions, results: {}, released: false }); save()
+}
+export function tests(classId) {
+    const u = current(), c = mine(classId), all = c.tests || []
+    if (u.role === 'teacher') return all
+    // Students and parents never receive the answer key or other results before release
+    return all.map(({ results, questions, ...x }) => ({ ...x, mine: results[u.child || u.id], questions: questions.map(q => x.released ? q : { ...q, key: [] }) }))
+        .map(x => x.released || !x.mine ? x : { ...x, mine: { submitted: true } })
+}
+export function submit(classId, testId, answers) {
+    const u = need('student'), test = mine(classId).tests.find(x => x.id === testId)
+    if (!test || test.released || test.results[u.id]) fail('This test can no longer be submitted.')
+    const points = test.questions.map((q, i) => {
+        if (q.type === 'written') return answers[i]?.trim() ? null : 0
+        const a = answers[i] || []
+        return a.length === q.key.length && q.key.every(k => a.includes(k)) ? 1 : 0
+    })
+    test.results[u.id] = { answers, points }; save()
+}
+export const score = r => r.points.includes(null) ? null : +(10 * r.points.reduce((a, b) => a + b, 0) / r.points.length).toFixed(1)
+export function markWritten(classId, testId, sid, i, p) {
+    const test = own(classId).tests.find(x => x.id === testId)
+    if (test.released) fail('Results are already released.')
+    test.results[sid].points[i] = p; save()
+}
+export function release(classId, testId) {
+    const c = own(classId), test = c.tests.find(x => x.id === testId)
+    if (Object.values(test.results).some(r => score(r) === null)) fail('Grade all written answers first.')
+    test.released = true
+    // Term grade = average of that student's released tests in the term
+    for (const sid of Object.keys(test.results)) {
+        const s = c.tests.filter(x => x.released && x.term === test.term && x.results[sid]).map(x => score(x.results[sid]))
+        c.grades[sid] ||= ['', '', '', '']
+        c.grades[sid][test.term] = +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(1)
+    }
+    save()
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as api from './api.js'
+import Tests from './tests.jsx'
 
 export default function App() {
   const [ready, setReady] = useState(false)
@@ -59,7 +60,7 @@ export default function App() {
           <h2>{t('Log in', 'Entrar')}</h2>
           {input('user', t('Username (parents: your email)', 'Utilizador (encarregados: o seu e-mail)'))}
           {input('pw', t('Password', 'Senha'), 'password')}
-          <button onClick={() => run(() => api.login(f.user || '', f.pw || ''))}>{t('Log in', 'Entrar')}</button>
+          <button onClick={() => run(async () => { await api.login(f.user || '', f.pw || ''); setTab('home') })}>{t('Log in', 'Entrar')}</button>
           <button className="link" onClick={() => { setForgot(true); setMsg('') }}>{t('Forgot password?', 'Esqueceu a senha?')}</button>
           <small>{t('Accounts are created by your school.', 'As contas são criadas pela escola.')}</small>
         </>}
@@ -75,7 +76,7 @@ export default function App() {
   const marks = (k, s) => k.grades[s.id] || ['', '', '', '']
   const avg = a => { const n = a.filter(x => x !== ''); return n.length ? (n.reduce((x, y) => x + y, 0) / n.length).toFixed(1) : '–' }
   const tone = v => v === '–' ? '' : v >= 6 ? 'good' : 'bad'
-  const tabs = u.role === 'teacher' ? [['home', t('Home', 'Início')], ['attendance', t('Attendance', 'Chamada')], ['grades', t('Grades', 'Notas')], ['work', t('Class work', 'Trabalhos')]] : [['home', t('Home', 'Início')]]
+  const tabs = u.role === 'teacher' ? [['home', t('Home', 'Início')], ['attendance', t('Attendance', 'Chamada')], ['grades', t('Grades', 'Notas')], ['work', t('Class work', 'Trabalhos')], ['tests', t('Tests', 'Testes')]] : u.role === 'admin' ? [['home', t('Home', 'Início')]] : [['home', t('Home', 'Início')], ['tests', t('Tests', 'Testes')]]
   const picker = <div className="chips">{list.map(k => <button key={k.id} className={k.id === c?.id ? '' : 'quiet'} onClick={() => setCid(k.id)}>{k.name}</button>)}</div>
   const temp = r => `${r.user.includes('@') ? t('Demo: this would be emailed to the parent. ', 'Demo: isto seria enviado por e-mail ao encarregado. ') : ''}${t('Give this to the person now; it is shown once', 'Entregue agora; só aparece uma vez')}: ${r.user} / ${r.pw}`
 
@@ -132,6 +133,7 @@ export default function App() {
       {list.flatMap(k => k.roster.filter(s => rate(k, s) < 75).map(s => <div className="row bad" key={k.id + s.id}><span>{s.name} ({k.name})</span><b>{rate(k, s)}%</b></div>))}
       {list.every(k => k.roster.every(s => rate(k, s) >= 75)) && <p>{t('Nobody right now.', 'Ninguém por agora.')}</p>}</>}
   </>
+  else if (tab === 'tests') body = !c ? <p>{t('No classes yet.', 'Ainda não há turmas.')}</p> : <>{picker}<Tests key={u.id + c.id} u={u} c={c} t={t} /></>
   else body = !c ? <p>{t('Create a class first.', 'Crie uma turma primeiro.')}</p> : <>
     {picker}
     {!c.roster.length && <p>{t('No students yet. Share the code', 'Ainda sem alunos. Partilhe o código')} {c.code}.</p>}
